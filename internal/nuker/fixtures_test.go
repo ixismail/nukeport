@@ -7,6 +7,8 @@ package nuker
 //	                        capture: 127.0.0.1:8080 (PID 21684) with a client connected to it (PID 14992),
 //	                        [::1]:8000 (PID 6308) and 0.0.0.0:3000 (PID 12740). Trimmed to loopback and
 //	                        wildcard addresses, and to the first 10 TIME_WAIT rows.
+//	netstat_windows_shared_port.txt  Rows from netstat_windows.txt with two listeners on one port,
+//	                                 one repeated PID, and non-matching rows. Port numbers edited for the test.
 //	ss_root.txt             'ss -ltnp' as root on Debian (iproute2): every owner is visible.
 //	ss_user.txt             the same sockets seen by a normal user: owners of other users' sockets are hidden.
 //	                        80 is root's, 9000 is nobody's, the rest belong to the user.
@@ -19,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -32,7 +35,7 @@ func readFixture(t *testing.T, name string) string {
 	return string(data)
 }
 
-func TestFindListeningPIDOnRealNetstatOutput(t *testing.T) {
+func TestFindListeningPIDsOnRealNetstatOutput(t *testing.T) {
 	output := readFixture(t, "netstat_windows.txt")
 
 	// .gitattributes keeps testdata byte-for-byte, so the real Windows line endings must still be there
@@ -43,25 +46,25 @@ func TestFindListeningPIDOnRealNetstatOutput(t *testing.T) {
 	tests := []struct {
 		name string
 		port string
-		want string
+		want []string
 	}{
-		{"IPv4 loopback listener with a client connected", "8080", "21684"},
-		{"IPv6 loopback listener", "8000", "6308"},
-		{"wildcard listener next to port 3002", "3000", "12740"},
-		{"other listener next to port 3000", "3002", "23388"},
-		{"system listener on IPv4 and IPv6", "135", "1824"},
-		{"client's own port is not a listener", "61263", ""},
-		{"prefix of 8080 and 8000", "80", ""},
-		{"prefix of 8000", "800", ""},
-		{"prefix of 3000 and 3002", "300", ""},
-		{"UDP only", "5353", ""},
-		{"TIME_WAIT rows have PID 0 and are not listeners", "0", ""},
+		{"IPv4 loopback listener with a client connected", "8080", []string{"21684"}},
+		{"IPv6 loopback listener", "8000", []string{"6308"}},
+		{"wildcard listener next to port 3002", "3000", []string{"12740"}},
+		{"other listener next to port 3000", "3002", []string{"23388"}},
+		{"system listener on IPv4 and IPv6", "135", []string{"1824"}},
+		{"client's own port is not a listener", "61263", nil},
+		{"prefix of 8080 and 8000", "80", nil},
+		{"prefix of 8000", "800", nil},
+		{"prefix of 3000 and 3002", "300", nil},
+		{"UDP only", "5353", nil},
+		{"TIME_WAIT rows have PID 0 and are not listeners", "0", nil},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := findListeningPID(output, tt.port); got != tt.want {
-				t.Errorf("findListeningPID(port %q) = %q, want %q", tt.port, got, tt.want)
+			if got := findListeningPIDs(output, tt.port); !slices.Equal(got, tt.want) {
+				t.Errorf("findListeningPIDs(port %q) = %q, want %q", tt.port, got, tt.want)
 			}
 		})
 	}

@@ -21,22 +21,30 @@ func nukeWindows(port string, assumeYes bool) Result {
 		return Failed
 	}
 
-	pid := findListeningPID(string(output), port)
+	return stopWindowsListeners(string(output), port, assumeYes, askForConfirmation, stopWindowsPID)
+}
 
-	if pid == "" {
+func stopWindowsListeners(output, port string, assumeYes bool, confirm func(string, string, bool) bool, stop func(string) Result) Result {
+	pids := findListeningPIDs(output, port)
+
+	if len(pids) == 0 {
 		return notFound(port)
 	}
 
-	if !askForConfirmation(port, pid, assumeYes) {
+	if !confirm(port, strings.Join(pids, ", "), assumeYes) {
 		return cancelled()
 	}
 
-	// Ask the process to close first, and force it with 'taskkill /F' only if it doesn't
-	return stopWindowsPID(pid)
+	result := Killed
+	for _, pid := range pids {
+		if stop(pid) != Killed {
+			result = Failed
+		}
+	}
+	return result
 }
 
-// findListeningPID returns the PID of the process LISTENING on exactly the given port,
-// or "" if there is none.
+// findListeningPIDs returns the unique PIDs listening on exactly the given port.
 //
 // A Windows netstat TCP line looks like:
 //
@@ -44,7 +52,9 @@ func nukeWindows(port string, assumeYes bool) Result {
 //	TCP    [::]:8080              [::]:0                 LISTENING       1234
 //
 // so the fields are: protocol, local address, foreign address, state, PID.
-func findListeningPID(netstatOutput string, port string) string {
+func findListeningPIDs(netstatOutput string, port string) []string {
+	var pids []string
+	seen := make(map[string]bool)
 	for _, line := range strings.Split(netstatOutput, "\n") {
 		fields := strings.Fields(line)
 
@@ -62,10 +72,12 @@ func findListeningPID(netstatOutput string, port string) string {
 		}
 
 		// Compare the whole port number, so 80 never matches 8080 or 8000
-		if localAddress[separator+1:] == port {
-			return fields[4]
+		pid := fields[4]
+		if localAddress[separator+1:] == port && !seen[pid] {
+			seen[pid] = true
+			pids = append(pids, pid)
 		}
 	}
 
-	return ""
+	return pids
 }
