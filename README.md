@@ -131,7 +131,7 @@ esac
 | **macOS** | `lsof` | `SIGTERM` | `SIGKILL` |
 | **Linux** | `ss` (falls back to `lsof`) | `SIGTERM` | `SIGKILL` |
 
-A process gets 3 seconds to shut down after the stop request. Only then is it force-killed. If several processes share the port, for example a server and its worker processes, `nuke` stops all of them, and they share the same 3 seconds.
+If several processes share the port, the confirmation prompt lists all their PIDs. On macOS and Linux the processes share a 3-second grace period. On Windows each process gets its own grace period if it can close gracefully.
 
 ## Limitations
 
